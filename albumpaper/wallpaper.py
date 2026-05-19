@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ctypes
-import enum
 import glob
 import os
 import random
@@ -9,62 +8,49 @@ import shutil
 from typing import TYPE_CHECKING
 
 import albumpaper_rs
+import enums
 import imagegen
-import structs
+import typedefs
 from configuration import (
     AppPaths,
     ConfigManager,
 )
-from misc import (
+from misc import timer
+from PIL import Image
+from typedefs import (
     Color,
     GenerateNew,
     SetDefault,
     SetPrevious,
     Unchanged,
     WallpaperAction,
-    timer,
 )
-from PIL import Image
 
 if TYPE_CHECKING:
-    from PySide6 import QtWidgets
+    from PySide6 import QtGui
 
     from albumpaper import LastfmTrack, SpotifyTrack
 
 type Track = SpotifyTrack | LastfmTrack
 
 
-class BackgroundType(enum.StrEnum):
-    SOLID_COLOR = "solidcolor"
-    LINEAR_GRADIENT = "lineargradient"
-    RADIAL_GRADIENT = "radialgradient"
-    COLORED_NOISE = "colorednoise"
-    LOWPOLY = "lowpoly"
-    VORONOI = "voronoi"
-    POINTILLIST = "pointillist"
-    SHAPES = "shapes"
-    ALBUM_ART = "albumart"
-    DEFAULT_WALLPAPER = "defaultwallpaper"
-
-
 class GenerateWallpaper:
-    def __init__(self, app: QtWidgets.QApplication) -> None:
+    def __init__(self, primary_screen: QtGui.QScreen) -> None:
         self.artwork_size = ConfigManager.settings["foreground"]["size"]
 
         self.blur_strength = ConfigManager.background["global"]["blur_strength"]
 
-        dw = app.primaryScreen()
         self.display_geometry = (
-            dw.size().width(),
-            dw.size().height(),
+            primary_screen.size().width(),
+            primary_screen.size().height(),
             0,
             0,
         )
         self.available_geometry = (
-            dw.availableGeometry().width(),
-            dw.availableGeometry().height(),
-            dw.availableGeometry().left(),
-            dw.availableGeometry().top(),
+            primary_screen.availableGeometry().width(),
+            primary_screen.availableGeometry().height(),
+            primary_screen.availableGeometry().left(),
+            primary_screen.availableGeometry().top(),
         )
 
         self.n_samples = {
@@ -171,27 +157,30 @@ class GenerateWallpaper:
 
     def generate_background(self, track: Track) -> None:
         backgrounds = [
-            (BackgroundType.SOLID_COLOR, self.solidcolor_background),
-            (BackgroundType.LINEAR_GRADIENT, self.lineargradient_background),
-            (BackgroundType.RADIAL_GRADIENT, self.radialgradient_background),
-            (BackgroundType.COLORED_NOISE, self.colorednoise_background),
-            (BackgroundType.LOWPOLY, self.lowpoly_background),
-            (BackgroundType.VORONOI, self.voronoi_background),
-            (BackgroundType.POINTILLIST, self.pointillist_background),
-            (BackgroundType.SHAPES, self.shapes_background),
-            (BackgroundType.ALBUM_ART, self.albumart_background),
-            (BackgroundType.DEFAULT_WALLPAPER, self.defaultwallpaper_background),
+            (enums.BackgroundType.SOLID_COLOR, self.solidcolor_background),
+            (enums.BackgroundType.LINEAR_GRADIENT, self.lineargradient_background),
+            (enums.BackgroundType.RADIAL_GRADIENT, self.radialgradient_background),
+            (enums.BackgroundType.COLORED_NOISE, self.colorednoise_background),
+            (enums.BackgroundType.LOWPOLY, self.lowpoly_background),
+            (enums.BackgroundType.VORONOI, self.voronoi_background),
+            (enums.BackgroundType.POINTILLIST, self.pointillist_background),
+            (enums.BackgroundType.SHAPES, self.shapes_background),
+            (enums.BackgroundType.ALBUM_ART, self.albumart_background),
+            (
+                enums.BackgroundType.DEFAULT_WALLPAPER,
+                self.defaultwallpaper_background,
+            ),
         ]
         # Pick a random enabled background
-        background_config: structs.BackgroundConfig = random.choice(
+        background_config: typedefs.BackgroundConfig = random.choice(
             [bg[1] for bg in backgrounds if ConfigManager.background[bg[0]]["enabled"]],
         )(track)
 
-        generation_config = structs.GenerationConfig(
+        generation_config = typedefs.GenerationConfig(
             project_root=str(AppPaths.PROJECT_ROOT.absolute()),
-            artwork=structs.PythonImageBuffer(track.artwork),
+            artwork=typedefs.PythonImageBuffer(track.artwork),
             background=background_config,
-            foreground=structs.ForegroundConfig(
+            foreground=typedefs.ForegroundConfig(
                 size=self.artwork_size,
                 drop_shadow=self.drop_shadow,
                 rounded_corners=self.rounded_corners,
@@ -204,105 +193,118 @@ class GenerateWallpaper:
         with timer(label=background_config.__class__.__name__):
             albumpaper_rs.generate_save_wallpaper(generation_config)
 
-    def get_panels(self, track: Track) -> list[structs.Panel]:
-        panels: list[structs.Panel] = []
+    def get_panels(self, track: Track) -> list[typedefs.Panel]:
+        panels: list[typedefs.Panel] = []
         for panel_name in ConfigManager.settings["foreground"]["selected_panels"]:
             if panel_name == "Album Art":
-                panels.append(structs.AlbumArtPanel())
+                panels.append(typedefs.AlbumArtPanel())
 
             elif panel_name == "Track Details":
                 panels.append(
-                    structs.TrackDetailsPanel(
+                    typedefs.TrackDetailsPanel(
                         track_name=track.track_name,
                         artist_names=track.artist_names,
                         color=track.dominant_colors[0],
+                        text_scale=ConfigManager.settings["foreground"]["text_scale"],
                     ),
                 )
 
-            elif panel_name == "Spotify Code" and track.spotify_code_image is not None:
+            elif (
+                panel_name == "Spotify Code"
+                and (
+                    spotify_code_image := track.spotify_code_image(
+                        ConfigManager.settings["foreground"]["size"],
+                    )
+                )
+                is not None
+            ):
                 panels.append(
-                    structs.SpotifyCodePanel(
-                        image=structs.PythonImageBuffer(track.spotify_code_image),
+                    typedefs.SpotifyCodePanel(
+                        image=typedefs.PythonImageBuffer(
+                            spotify_code_image,
+                        ),
                     ),
                 )
 
         return panels
 
-    def solidcolor_background(self, track: Track) -> structs.BackgroundConfig:
-        return structs.SolidColor(
+    def solidcolor_background(self, track: Track) -> typedefs.BackgroundConfig:
+        return typedefs.SolidColor(
             color=track.dominant_colors[0],
         )
 
-    def lineargradient_background(self, track: Track) -> structs.BackgroundConfig:
+    def lineargradient_background(self, track: Track) -> typedefs.BackgroundConfig:
         from_color, to_color = self.gradient_colors(track.artwork)
-        return structs.LinearGradient(
+        return typedefs.LinearGradient(
             color1=from_color,
             color2=to_color,
         )
 
-    def radialgradient_background(self, track: Track) -> structs.BackgroundConfig:
+    def radialgradient_background(self, track: Track) -> typedefs.BackgroundConfig:
         from_color, to_color = self.gradient_colors(track.artwork)
-        return structs.RadialGradient(
+        return typedefs.RadialGradient(
             color1=from_color,
             color2=to_color,
         )
 
-    def colorednoise_background(self, track: Track) -> structs.BackgroundConfig:
+    def colorednoise_background(self, track: Track) -> typedefs.BackgroundConfig:
         blur_radius = (
             self.blur_strength
-            if ConfigManager.background[BackgroundType.COLORED_NOISE]["blur"]
+            if ConfigManager.background[enums.BackgroundType.COLORED_NOISE]["blur"]
             else None
         )
         color1, color2 = self.gradient_colors(track.artwork)
 
-        return structs.ColoredNoise(
+        return typedefs.ColoredNoise(
             color1=color1,
             color2=color2,
-            n_colors=ConfigManager.background[BackgroundType.COLORED_NOISE][
+            n_colors=ConfigManager.background[enums.BackgroundType.COLORED_NOISE][
                 "no_colors"
             ],
             blur_radius=blur_radius,
         )
 
-    def lowpoly_background(self, _track: Track) -> structs.BackgroundConfig:
-        return structs.Lowpoly(
+    def lowpoly_background(self, _track: Track) -> typedefs.BackgroundConfig:
+        return typedefs.Lowpoly(
             n_samples=self.n_samples,
         )
 
-    def voronoi_background(self, _track: Track) -> structs.BackgroundConfig:
-        return structs.Voronoi(
+    def voronoi_background(self, _track: Track) -> typedefs.BackgroundConfig:
+        return typedefs.Voronoi(
             n_samples=self.n_samples,
         )
 
-    def pointillist_background(self, _track: Track) -> structs.BackgroundConfig:
-        return structs.Pointillist(
+    def pointillist_background(self, _track: Track) -> typedefs.BackgroundConfig:
+        return typedefs.Pointillist(
             n_samples=self.n_samples,
         )
 
-    def shapes_background(self, _track: Track) -> structs.BackgroundConfig:
-        return structs.Shapes(
+    def shapes_background(self, _track: Track) -> typedefs.BackgroundConfig:
+        return typedefs.Shapes(
             n_samples=self.n_samples,
         )
 
-    def albumart_background(self, _track: Track) -> structs.BackgroundConfig:
+    def albumart_background(self, _track: Track) -> typedefs.BackgroundConfig:
         blur_radius = (
             self.blur_strength
-            if ConfigManager.background[BackgroundType.ALBUM_ART]["blur"]
+            if ConfigManager.background[enums.BackgroundType.ALBUM_ART]["blur"]
             else None
         )
 
-        return structs.AlbumArt(
+        return typedefs.AlbumArt(
             blur_radius=blur_radius,
         )
 
-    def defaultwallpaper_background(self, _track: Track) -> structs.BackgroundConfig:
+    def defaultwallpaper_background(self, _track: Track) -> typedefs.BackgroundConfig:
         blur_radius = (
             self.blur_strength
-            if ConfigManager.background[BackgroundType.DEFAULT_WALLPAPER]["blur"]
+            if ConfigManager.background[enums.BackgroundType.DEFAULT_WALLPAPER][
+                "blur"
+            ]
             else None
         )
 
-        return structs.DefaultWallpaper(
+        return typedefs.DefaultWallpaper(
             blur_radius=blur_radius,
         )
 

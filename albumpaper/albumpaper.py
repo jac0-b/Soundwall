@@ -1,6 +1,5 @@
 import contextlib
 import ctypes
-import functools
 import logging
 import logging.handlers
 import os
@@ -8,30 +7,38 @@ import sys
 import threading
 import time
 import winreg
+from collections.abc import Callable
 from pathlib import Path
 
-import imagegen
-import misc
 import requests
 import spotipy
 import winapi
-import xxhash
 from configuration import AppPaths, ConfigManager
-from misc import GenerateNew, SetDefault, SetPrevious, Unchanged, WallpaperAction
+from enums import BackgroundType
 from PIL import Image
 from PySide6 import QtCore, QtGui, QtWidgets
 from spotifyauth import SpotifyAuth
+from typedefs import (
+    GenerateNew,
+    LastfmTrack,
+    SetDefault,
+    SetPrevious,
+    SpotifyTrack,
+    Track,
+    Unchanged,
+    WallpaperAction,
+)
 from ui import SystemTrayIcon
-from wallpaper import BackgroundType, GenerateWallpaper, WindowsWallpaper
+from wallpaper import GenerateWallpaper, WindowsWallpaper
 
 
 class CurrentArt:
-    def __init__(self, service: int) -> None:
+    def __init__(self, service: int, show_message: Callable) -> None:
         if service == 1:  # using lastfm
             self.current_track = self.lastfm_track
         else:
             self.current_track = self.spotify_track
-            self.spotify = SpotifyAuth(tray_icon.showMessage)
+            self.spotify = SpotifyAuth(show_message)
 
         self.host_device_name = os.environ["COMPUTERNAME"]
 
@@ -131,104 +138,6 @@ class CurrentArt:
         return wallpaper_action
 
 
-class Track:
-    @property  # image cached via misc.download_image
-    def artwork(self) -> Image.Image | None:
-        return misc.download_image(self.image_url)
-
-    @property
-    def dominant_colors(self) -> list[misc.Color]:
-        return imagegen.dominant_colors(self.artwork)
-
-
-class LastfmTrack(Track):  # noqa: PLW1641
-    def __init__(self, response: dict) -> None:
-        recent_track = response["recenttracks"]["track"][0]
-
-        self.track_name: str | None = recent_track.get("name")
-        self.album_name: str | None = recent_track.get("album", {}).get("#text")
-        self.artist_names: str | None = [recent_track.get("artist", {}).get("#text")]
-        self.image_url: str = recent_track["image"][0]["#text"].replace(
-            "/i/u/34s/",
-            "/i/u/600x600/",
-        )  # find 600px version
-
-    @property
-    def artwork(self) -> Image.Image | None:
-        artwork = super().artwork
-
-        missing_art_hash = 3202077406
-
-        if (
-            artwork is None
-            or xxhash.xxh32(artwork.tobytes("raw")).intdigest() == missing_art_hash
-        ):
-            return None
-
-        return artwork
-
-    @property
-    def spotify_code_image(self) -> None:
-        return None
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, LastfmTrack):
-            return NotImplemented
-        return (
-            self.track_name == other.track_name and self.album_name == other.album_name
-        )
-
-
-class SpotifyTrack(Track):  # noqa: PLW1641
-    def __init__(self, response: dict) -> None:
-        item = response["item"]
-
-        self.track_name: str | None = item.get("name")
-        self.track_id: str | None = item.get("id")
-        self.album_name: str | None = item.get("album", {}).get("name")
-        self.album_id: str | None = item.get("album", {}).get("id")
-        self.artist_names: list[str] = [
-            artist.get("name") for artist in item.get("artists", [])
-        ]
-        self.artist_ids: list[str] = [
-            artist.get("id") for artist in item.get("artists", [])
-        ]
-        self.image_url: str = item.get("album", {}).get("images", [{}])[0].get("url")
-
-    @functools.cached_property
-    def spotify_code_url(self) -> str | None:
-        dominant_color = self.dominant_colors[0]
-        uri = f"spotify:track:{self.track_id}"
-
-        Y = imagegen.luminance(*dominant_color)  # noqa: N806
-        L_star = imagegen.perceived_lightness(Y)  # noqa: N806
-
-        code_color = "white" if L_star < 50 else "black"  # noqa: PLR2004
-
-        r, g, b = dominant_color
-
-        width = ConfigManager.settings["foreground"]["size"]
-
-        min_width = 300
-        if width < min_width:
-            return None
-
-        width = min(width, 2000)
-
-        return f"https://scannables.scdn.co/uri/plain/png/{r:02x}{g:02x}{b:02x}/{code_color}/{width}/{uri}"
-
-    @property
-    def spotify_code_image(self) -> Image.Image | None:
-        spotify_code_url = self.spotify_code_url
-        if spotify_code_url is None:
-            return None
-        return misc.download_image(self.spotify_code_url)
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, SpotifyTrack):
-            return NotImplemented
-        return self.track_id == other.track_id
-
 class PauseStateSignals(QtCore.QObject):
     pause_state = QtCore.Signal(str)
 
@@ -250,7 +159,7 @@ class PauseStateManager:
         self.send_signal()
 
     def toggle_pause(self) -> None:
-        self.set_pause(paused = not self.user_pause)
+        self.set_pause(paused=not self.user_pause)
 
     def set_battery_saver(self, *, enabled: bool) -> None:
         with self.locker:
@@ -268,11 +177,17 @@ class PauseStateManager:
     def send_signal(self) -> None:
         self.signal.pause_state.emit(self._state())
 
+
 class BatterySaverCheckThread(QtCore.QThread):
     # https://stackoverflow.com/a/33150936
-    def __init__(self, pause_state_manager: PauseStateManager) -> None:
+    def __init__(
+        self,
+        pause_state_manager: PauseStateManager,
+        logger: logging.Logger,
+    ) -> None:
         QtCore.QThread.__init__(self, parent=None)
         self.pause_state_manager = pause_state_manager
+        self.logger = logger
 
     def run(self) -> None:
         try:
@@ -287,19 +202,31 @@ class BatterySaverCheckThread(QtCore.QThread):
                 # To prevent constantly setting desktop to default/generated
                 # TODO implement a more elegant solution
                 if battery_saver_enabled_previous is not battery_saver_enabled:
-                    self.pause_state_manager.set_battery_saver(enabled=battery_saver_enabled)
+                    self.pause_state_manager.set_battery_saver(
+                        enabled=battery_saver_enabled,
+                    )
 
                 battery_saver_enabled_previous = battery_saver_enabled
                 self.sleep.wait(1)
         except Exception:
-            app_log.exception("BatterySaverCheck Error")
+            self.logger.exception("BatterySaverCheck Error")
             if __debug__:
                 raise
 
 
 class WorkerThread(QtCore.QThread):
-    def __init__(self, parent: QtWidgets.QWidget = None) -> None:
+    def __init__(
+        self,
+        logger: logging.Logger,
+        primary_screen: QtGui.QScreen,
+        show_message: Callable,
+        parent: QtWidgets.QWidget = None,
+    ) -> None:
         super().__init__(parent)
+        self.logger = logger
+        self.primary_screen = primary_screen
+        self.show_message = show_message
+
         self._stop_event = threading.Event()
         self.sleep = threading.Event()
         self.disabled = False
@@ -318,11 +245,12 @@ class WorkerThread(QtCore.QThread):
 
             self.get_art = CurrentArt(
                 service=ConfigManager.settings["service"]["option"],
+                show_message=self.show_message,
             )
 
             request_interval = ConfigManager.settings["service"]["request_interval"]
 
-            wallaper_generator = GenerateWallpaper(app)
+            wallaper_generator = GenerateWallpaper(self.primary_screen)
 
             while not self._stop_event.is_set():
                 if self.disabled:
@@ -342,7 +270,7 @@ class WorkerThread(QtCore.QThread):
                     break
 
         except Exception:
-            app_log.exception("Worker Error")
+            self.logger.exception("Worker Error")
             if __debug__:
                 raise
 
@@ -454,10 +382,13 @@ class OnStartup:
         if not any(ConfigManager.background[bg]["enabled"] for bg in BackgroundType):
             pause_state_manager.set_pause(paused=True)
 
-if __name__ in "__main__":
-    RESTART_EXIT_CODE = 1
-    exit_code = RESTART_EXIT_CODE
-    app_log = OnStartup.start_logger()
+
+RESTART_EXIT_CODE = 1
+
+
+def main() -> None:
+    exit_code = 1
+    logger = OnStartup.start_logger()
 
     while exit_code == RESTART_EXIT_CODE:
         exit_code = 0
@@ -505,11 +436,14 @@ if __name__ in "__main__":
 
             battery_saver_check_thread = BatterySaverCheckThread(
                 pause_state_manager,
+                logger,
             )
             battery_saver_check_thread.start(priority=QtCore.QThread.LowestPriority)
 
             if not err_message:
-                worker_thread = WorkerThread()
+                worker_thread = WorkerThread(
+                    logger, app.primaryScreen(), tray_icon.showMessage,
+                )
                 pause_state_signals.pause_state.connect(worker_thread.pause_state)
                 pause_state_signals.pause_state.connect(tray_icon.pause_state)
 
@@ -524,8 +458,12 @@ if __name__ in "__main__":
                 worker_thread.wait()
 
         except Exception:
-            app_log.exception("main error")
+            logger.exception("main error")
             if __debug__:
                 raise
 
     mutex.release()
+
+
+if __name__ in "__main__":
+    main()

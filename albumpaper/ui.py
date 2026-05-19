@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING, Self
 
 import requests
 from configuration import AppPaths, ConfigManager
+from enums import BackgroundType
 from packaging.version import Version
 from PySide6 import QtCore, QtGui, QtWidgets
-from wallpaper import BackgroundType, WindowsWallpaper
+from wallpaper import WindowsWallpaper
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,7 +52,11 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
             self.get_icon("info.png"),
             "About",
         )
-        about_item.triggered.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/jac0-b/AlbumPaper")))
+        about_item.triggered.connect(
+            lambda: QtGui.QDesktopServices.openUrl(
+                QtCore.QUrl("https://github.com/jac0-b/AlbumPaper"),
+            ),
+        )
 
         self.context_menu.addSeparator()
 
@@ -257,6 +262,11 @@ class SettingsWindow(QtWidgets.QWidget):
         print(err_message)
         if err_message:
             self.tray_icon.showMessage(err_message, "")
+            event.ignore()
+        elif not ConfigManager.validate_background_enabled():
+            self.tray_icon.showMessage(
+                "No Background Selected", "Select at least one background",
+            )
             event.ignore()
         else:
             ConfigManager.save_widget_state()
@@ -710,8 +720,7 @@ class PanelsList(QtWidgets.QListWidget):
         return [
             item.text()
             for i in range(self.count())
-            if (item := self.item(i)).checkState()
-            == QtCore.Qt.CheckState.Checked
+            if (item := self.item(i)).checkState() == QtCore.Qt.CheckState.Checked
         ]
 
 

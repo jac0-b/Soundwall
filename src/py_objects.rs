@@ -1,5 +1,6 @@
 use crate::{Color, Rect, Size};
 use image::{DynamicImage, RgbImage, RgbaImage};
+use ordered_float::OrderedFloat;
 use pyo3::prelude::*;
 
 #[derive(FromPyObject, Hash, PartialEq, Eq, Clone)]
@@ -24,6 +25,7 @@ pub enum Panel {
         track_name: String,
         artist_names: Vec<String>,
         color: Color,
+        text_scale: OrderedFloat<f64>,
     },
     SpotifyCodePanel {
         image: PythonImageBuffer,
@@ -41,6 +43,7 @@ impl<'a, 'py> FromPyObject<'a, 'py> for Panel {
                 track_name: ob.getattr("track_name")?.extract()?,
                 artist_names: ob.getattr("artist_names")?.extract()?,
                 color: ob.getattr("color")?.extract()?,
+                text_scale: ob.getattr("text_scale")?.extract::<f64>().map(OrderedFloat)?
             }),
             "SpotifyCodePanel" => Ok(Panel::SpotifyCodePanel {
                 image: ob.getattr("image")?.extract()?,

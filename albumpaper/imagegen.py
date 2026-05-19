@@ -4,12 +4,10 @@ import scipy
 import sklearn
 import xxhash
 from configuration import AppPaths, ConfigManager
-from misc import (
-    Color,
-    timer,
-)
+from misc import timer
 from PIL import Image
 
+type Color = tuple[int, int, int]
 
 def srgb_to_lin(color_channel: float) -> float:
     # normalise RGB values to [0, 1]

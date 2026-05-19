@@ -7,6 +7,7 @@ pub fn track_details(
     track_name: String,
     artist_names: Vec<String>,
     color: Color,
+    text_scale: f64,
     width: u32,
 ) -> RgbaImage {
     let height = width / 4;
@@ -19,7 +20,7 @@ pub fn track_details(
     let poppins_bold =
         FontRef::try_from_slice(include_bytes!("../font/Poppins/Poppins-Bold.ttf")).unwrap();
 
-    let title_text_size = width as f32 * 35.0 / 600.0;
+    let title_text_size = (width as f32 * 45.0 / 600.0) * text_scale as f32;
     let artist_text_size = title_text_size * 3.5 / 4.0;
     let padding = (width as f32 * 30.0 / 600.0) as i32;
     let [r, g, b] = text_color(color);
@@ -44,7 +45,7 @@ pub fn track_details(
         artist_text_size,
         &poppins_reg,
         &truncate_with_ellipsis(
-            &poppins_bold,
+            &poppins_reg,
             &artist_names.join(", "),
             artist_text_size,
             max_width,

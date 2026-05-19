@@ -4,6 +4,7 @@ from typing import Any
 
 import configobj
 import configobj.validate
+from enums import BackgroundType
 from PySide6 import QtWidgets
 
 
@@ -95,6 +96,14 @@ class ConfigManager:
         return ""
 
     @classmethod
+    def validate_background_enabled(cls) -> bool:
+        return any(
+            cls.value_from_key("background", bg, "enabled")
+            for bg in BackgroundType
+            if bg != "voronoi" # no checkbox exists for voronoi
+        )
+
+    @classmethod
     def value_from_key(cls, *keys: tuple[str, str, str]) -> bool | int | str:
         return cls.get_widget_state(cls._widgets[keys])
 
@@ -183,3 +192,4 @@ class ConfigManager:
                 file = cls.background
 
             cls.set_widget_state(widget, value=file[key[1]][key[2]])
+

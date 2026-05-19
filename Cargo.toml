@@ -12,6 +12,7 @@ rand = "0.10.1"
 rustc-hash = "2.1"
 imageproc = "0.26.2"
 ab_glyph = "0.2.32"
+ordered-float = "5.3.0"
 
 # Colored noise
 colorgrad = "0.8.0"

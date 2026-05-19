@@ -207,10 +207,12 @@ fn generate_foreground(
                     track_name,
                     artist_names,
                     color,
+                    text_scale
                 } => track_details::track_details(
                     track_name.clone(),
                     artist_names.clone(),
                     *color,
+                    text_scale.into_inner(),
                     *artwork_size,
                 ),
                 Panel::SpotifyCodePanel { image } => image.to_image(),

@@ -80,27 +80,4 @@ def _download_image_cached(url: str) -> bytes:
     return response_content
 
 
-type Color = tuple[int, int, int]
 
-
-@dataclass
-class SetPrevious:
-    pass
-
-
-@dataclass
-class SetDefault:
-    pass
-
-
-@dataclass
-class Unchanged:
-    pass
-
-
-@dataclass
-class GenerateNew:
-    track: Track
-
-
-type WallpaperAction = GenerateNew | SetDefault | Unchanged | SetPrevious
