@@ -27,7 +27,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         pause_state_manager: PauseStateManager,
     ) -> None:
         super().__init__(icon, parent)
-        self.setToolTip("AlbumPaper")
+        self.setToolTip("Soundwall")
         self.context_menu = QtWidgets.QMenu(parent)
         self.signal = signal
         self.pause_state_manager = pause_state_manager
@@ -288,7 +288,7 @@ class GeneralSettings(QtWidgets.QWidget):
         self.info_panel.layout().setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft)
         self.info_panel.setStyleSheet("background-color; rgba(128, 128, 128, 20)")
 
-        ap_label = QtWidgets.QLabel("AlbumPaper")
+        ap_label = QtWidgets.QLabel("Soundwall")
         ap_label.setStyleSheet("font-size: 36px;")
 
         gh_link = "https://github.com/jac0-b/AlbumPaper"
@@ -296,7 +296,7 @@ class GeneralSettings(QtWidgets.QWidget):
             f"""<a href="{gh_link}">GitHub</a><br>
                 <a href="{gh_link}/releases">Releases</a><br>
                 <a href="{gh_link}/issues">Report a bug</a><br>
-                <a href="https://www.buymeacoffee.com/jac0b">Support AlbumPaper</a>""",
+                <a href="https://www.buymeacoffee.com/jac0b">Support Soundwall</a>""",
         )
         links_label.setOpenExternalLinks(True)
 

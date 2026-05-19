@@ -68,7 +68,7 @@ class CurrentArt:
     def lastfm_request(self) -> dict | None:
         try:
             # define headers and URL
-            headers = {"user-agent": "AlbumPaper"}
+            headers = {"user-agent": "Soundwall"}
             url = "http://ws.audioscrobbler.com/2.0/"
 
             payload = {
@@ -331,13 +331,13 @@ class OnStartup:
 
     @staticmethod
     def start_QApplication() -> QtWidgets.QApplication:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AlbumPaper")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Soundwall")
         try:
             app = QtWidgets.QApplication(sys.argv)
         except RuntimeError:  # occurs on restart
             app = QtWidgets.QApplication.instance()
 
-        app.setApplicationName("AlbumPaper")
+        app.setApplicationName("Soundwall")
 
         app.setQuitOnLastWindowClosed(False)
 
@@ -357,7 +357,7 @@ class OnStartup:
         if __debug__:
             return
 
-        name = "AlbumPaper"
+        name = "Soundwall"
 
         key = winreg.OpenKey(
             winreg.HKEY_CURRENT_USER,
@@ -366,7 +366,7 @@ class OnStartup:
             winreg.KEY_SET_VALUE,
         )
 
-        exe_path = str((AppPaths.PROJECT_ROOT / "albumpaper.exe").absolute())
+        exe_path = str((AppPaths.PROJECT_ROOT / "soundwall.exe").absolute())
 
         if ConfigManager.settings["miscellaneous"]["run_at_startup"]:
             winreg.SetValueEx(key, name, 0, winreg.REG_SZ, exe_path)
@@ -420,7 +420,7 @@ def main() -> None:
             )
 
             try:
-                name = b"AlbumPaper-dev" if __debug__ else b"AlbumPaper"
+                name = b"Soundwall-dev" if __debug__ else b"Soundwall"
                 mutex = winapi.NamedMutex(name)
             except winapi.MutexNotAquiredError:
                 tray_icon.showMessage("App already open", "")
