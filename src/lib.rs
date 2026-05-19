@@ -40,7 +40,7 @@ impl From<String> for AppPaths {
 }
 
 #[pymodule]
-fn albumpaper_rs(module: &Bound<'_, PyModule>) -> PyResult<()> {
+fn soundwall_rs(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(generate_save_wallpaper, module)?)?;
     Ok(())
 }

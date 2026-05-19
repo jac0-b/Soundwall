@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import functools
 import time
-from dataclasses import dataclass
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Self
 
@@ -13,8 +12,6 @@ from PIL import Image
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from albumpaper import Track
 
 
 class timer[R]:  # noqa: N801

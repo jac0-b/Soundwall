@@ -1,5 +1,5 @@
 [package]
-name = "albumpaper_rs"
+name = "soundwall_rs"
 version = "0.1.0"
 edition = "2024"
 
@@ -25,7 +25,7 @@ geometrize = { git = "https://github.com/jac0-b/geometrize.git", branch = "shape
 criterion = "0.8.2"
 
 [lib]
-name = "albumpaper_rs"
+name = "soundwall_rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies.pyo3]

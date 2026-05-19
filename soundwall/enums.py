@@ -1,5 +1,6 @@
 import enum
 
+
 class BackgroundType(enum.StrEnum):
     SOLID_COLOR = "solidcolor"
     LINEAR_GRADIENT = "lineargradient"

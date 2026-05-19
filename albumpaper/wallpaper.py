@@ -7,7 +7,7 @@ import random
 import shutil
 from typing import TYPE_CHECKING
 
-import albumpaper_rs
+import soundwall_rs
 import enums
 import imagegen
 import typedefs
@@ -29,7 +29,7 @@ from typedefs import (
 if TYPE_CHECKING:
     from PySide6 import QtGui
 
-    from albumpaper import LastfmTrack, SpotifyTrack
+    from soundwall import LastfmTrack, SpotifyTrack
 
 type Track = SpotifyTrack | LastfmTrack
 
@@ -191,7 +191,7 @@ class GenerateWallpaper:
         )
 
         with timer(label=background_config.__class__.__name__):
-            albumpaper_rs.generate_save_wallpaper(generation_config)
+            soundwall_rs.generate_save_wallpaper(generation_config)
 
     def get_panels(self, track: Track) -> list[typedefs.Panel]:
         panels: list[typedefs.Panel] = []
