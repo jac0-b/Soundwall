@@ -1,17 +1,17 @@
-use geometrize::{SamplingParams, geometrize};
 use image::{
-    DynamicImage, GrayAlphaImage, ImageBuffer, ImageReader, LumaA, RgbImage, Rgba, RgbaImage,
-    imageops,
+    DynamicImage, ImageReader, Rgba, RgbaImage, imageops,
 };
+use py_objects::{BackgroundConfig, ForegroundConfig, GenerationConfig, Panel};
 use pyo3::prelude::*;
-use rand::{RngExt, SeedableRng, rngs::SmallRng};
+use rand::{RngExt, rngs::SmallRng};
 use std::path::PathBuf;
 
-use crate::misc::seed_from_image;
-
+pub mod geometrize;
 pub mod gradient;
 pub mod misc;
 pub mod noise;
+mod py_objects;
+pub mod track_details;
 
 type Color = [u8; 3];
 type Size = [u32; 2];
@@ -19,22 +19,6 @@ type Rect = [u32; 4];
 
 const CORNER_RADIUS_FRACTION: f32 = 20.0 / 600.0;
 const SPACING_DIVISOR: u32 = 100;
-const DROP_SHADOW_BLUR_RADIUS: u32 = 120;
-
-#[derive(FromPyObject, Hash, PartialEq, Eq, Clone)]
-pub struct PythonImageBuffer {
-    pub size: Size,
-    pub buffer: Vec<u8>,
-}
-
-impl PythonImageBuffer {
-    fn to_image(&self) -> RgbaImage {
-        DynamicImage::from(
-            RgbImage::from_raw(self.size[0], self.size[1], self.buffer.clone()).unwrap(),
-        )
-        .to_rgba8()
-    }
-}
 
 #[derive(Debug)]
 pub struct AppPaths {
@@ -55,35 +39,6 @@ impl From<String> for AppPaths {
     }
 }
 
-#[derive(FromPyObject, Hash, PartialEq, Eq, Clone)]
-pub struct GenerationConfig {
-    pub project_root: String,
-    pub artwork: PythonImageBuffer,
-    pub background: BackgroundConfig,
-    pub foreground: ForegroundConfig,
-    pub display_geometry: Size,
-    pub available_geometry: Rect,
-}
-
-#[derive(FromPyObject, Hash, PartialEq, Eq, Clone)]
-pub struct ForegroundConfig {
-    pub show_artwork: bool,
-    pub artwork_size: u32,
-    pub drop_shadow: bool,
-    pub rounded_corners: bool,
-    pub spotify_code: Option<PythonImageBuffer>,
-}
-
-#[derive(FromPyObject, Hash, PartialEq, Eq, Clone)]
-pub struct BackgroundConfig {
-    pub background_type: String,
-    pub blur_radius: Option<u32>,
-    pub color1: Option<Color>,
-    pub color2: Option<Color>,
-    pub no_colors: Option<u16>,
-    pub n_samples: Option<u32>,
-}
-
 #[pymodule]
 fn albumpaper_rs(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(generate_save_wallpaper, module)?)?;
@@ -99,9 +54,7 @@ pub fn generate_save_wallpaper(config: GenerationConfig) {
 
 pub fn generate_wallpaper(config: GenerationConfig, app_paths: &AppPaths) -> RgbaImage {
     let artwork = config.artwork.to_image();
-
-    // for reproducability
-    let mut rng = SmallRng::seed_from_u64(seed_from_image(&artwork));
+    let mut rng: SmallRng = rand::make_rng();
 
     let mut base = RgbaImage::new(config.display_geometry[0], config.display_geometry[1]);
 
@@ -109,40 +62,34 @@ pub fn generate_wallpaper(config: GenerationConfig, app_paths: &AppPaths) -> Rgb
         &artwork,
         config.background,
         config.display_geometry,
-        config.foreground.artwork_size,
+        config.foreground.size,
         &mut rng,
         app_paths,
     );
 
-    let drop_shadow = config.foreground.drop_shadow;
-
     // Background Paste
-    let [x, y] = center_position(
-        config.display_geometry,
+    let [x, y] = misc::center_position(
+        config.display_geometry.clone(),
         background.dimensions().into(),
         [0, 0],
     );
     imageops::overlay(&mut base, &background, x, y);
 
-    if !config.foreground.show_artwork {
-        return base;
-    }
-
     let foreground = generate_foreground(
         artwork,
-        config.foreground,
-        config.display_geometry,
-        config.available_geometry,
+        &config.foreground,
+        &config.display_geometry,
+        &config.available_geometry,
     );
 
-    if drop_shadow {
+    if config.foreground.drop_shadow {
         let drop_shadow_path = &app_paths.drop_shadow;
         let drop_shadow_image = ImageReader::open(drop_shadow_path)
             .ok()
             .and_then(|r| r.decode().ok())
             .map(|img| img.to_rgba8())
             .unwrap_or_else(|| {
-                let shadow = generate_drop_shadow(&foreground, &mut rng);
+                let shadow = misc::generate_drop_shadow(&foreground, &mut rng);
                 shadow.save(drop_shadow_path).unwrap();
                 shadow
             });
@@ -152,32 +99,6 @@ pub fn generate_wallpaper(config: GenerationConfig, app_paths: &AppPaths) -> Rgb
     imageops::overlay(&mut base, &foreground, 0, 0);
 
     base
-}
-
-fn generate_drop_shadow(foreground: &RgbaImage, rng: &mut SmallRng) -> RgbaImage {
-    let (width, height) = foreground.dimensions();
-
-    let mask = GrayAlphaImage::from_fn(width, height, |x, y| {
-        let rgba_pixel = foreground.get_pixel(x, y);
-
-        LumaA([0u8, rgba_pixel[3]])
-    });
-
-    let drop_shadow =
-        misc::add_blur(DynamicImage::from(mask), DROP_SHADOW_BLUR_RADIUS).to_luma_alpha8();
-
-    let dithered_drop_shadow =
-        ImageBuffer::from_fn(drop_shadow.width(), drop_shadow.height(), |x: u32, y| {
-            let pixel = drop_shadow.get_pixel(x, y);
-
-            let alpha_8_floor = pixel[1] as i32;
-            let noise = rng.random_range(-3..=3);
-            let dithered = (alpha_8_floor + noise).clamp(0, 255);
-
-            LumaA([0u8, dithered as u8])
-        });
-
-    DynamicImage::from(dithered_drop_shadow).to_rgba8()
 }
 
 fn generate_background(
@@ -191,124 +112,133 @@ fn generate_background(
     let [width, height] = display_geometry;
     let resized_artwork = || misc::fast_resize(artwork, width, height);
 
-    let background = match background_config.background_type.as_ref() {
-        "solidcolor" => {
-            let [r, g, b] = background_config.color1.unwrap();
+    let add_blur = |image, blur| {
+        if let Some(radius) = blur {
+            misc::add_blur(DynamicImage::from(image), radius).to_rgba8()
+        } else {
+            image
+        }
+    };
+
+    let background = match background_config {
+        BackgroundConfig::SolidColor { color } => {
+            let [r, g, b] = color;
             RgbaImage::from_pixel(width, height, Rgba([r, g, b, 255]))
         }
-        "lineargradient" => DynamicImage::from(gradient::linear(
-            display_geometry,
-            background_config.color1.unwrap(),
-            background_config.color2.unwrap(),
-        ))
-        .to_rgba8(),
-        "radialgradient" => DynamicImage::from(gradient::radial(
-            display_geometry,
-            background_config.color1.unwrap(),
-            background_config.color2.unwrap(),
-            artwork_size,
-        ))
-        .to_rgba8(),
-        "colorednoise" => {
-            let seed: u32 = rng.random();
-            DynamicImage::from(noise::colored(
-                display_geometry,
-                background_config.color1.unwrap(),
-                background_config.color2.unwrap(),
-                background_config.no_colors.unwrap(),
-                seed,
-            ))
-            .to_rgba8()
+        BackgroundConfig::LinearGradient { color1, color2 } => {
+            DynamicImage::from(gradient::linear(display_geometry, color1, color2)).to_rgba8()
         }
-        "lowpoly" => geometrize(
-            DynamicImage::from(resized_artwork()),
-            geometrize::Style::Lowpoly,
-            background_config.n_samples.unwrap(),
-            SamplingParams::default(),
+        BackgroundConfig::RadialGradient { color1, color2 } => DynamicImage::from(
+            gradient::radial(display_geometry, color1, color2, artwork_size),
         )
-        .unwrap(),
-        "pointillist" => geometrize(
-            DynamicImage::from(resized_artwork()),
-            geometrize::Style::Pointillist { noise: 0.3 },
-            background_config.n_samples.unwrap(),
-            SamplingParams::default(),
-        )
-        .unwrap(),
-        "albumart" => resized_artwork(),
-        "defaultwallpaper" => {
+        .to_rgba8(),
+        BackgroundConfig::ColoredNoise {
+            color1,
+            color2,
+            n_colors,
+            blur_radius,
+        } => {
+            let seed: u32 = rng.random();
+            add_blur(
+                DynamicImage::from(noise::colored(
+                    display_geometry,
+                    color1,
+                    color2,
+                    n_colors,
+                    seed,
+                ))
+                .to_rgba8(),
+                blur_radius,
+            )
+        }
+        BackgroundConfig::Lowpoly { n_samples } => {
+            geometrize::lowpoly(resized_artwork(), n_samples)
+        }
+        BackgroundConfig::Voronoi { n_samples } => {
+            geometrize::voronoi(resized_artwork(), n_samples)
+        }
+        BackgroundConfig::Pointillist { n_samples } => {
+            geometrize::pointillist(resized_artwork(), n_samples)
+        }
+        BackgroundConfig::Shapes { n_samples } => {
+            geometrize::shapes(resized_artwork(), n_samples, rng)
+        }
+        BackgroundConfig::AlbumArt { blur_radius } => add_blur(resized_artwork(), blur_radius),
+        BackgroundConfig::DefaultWallpaper { blur_radius } => {
             let default_wallpaper = ImageReader::open(&app_paths.default_wallpaper)
                 .unwrap()
                 .decode()
                 .unwrap()
                 .to_rgba8();
-            misc::resize_default_wallpaper(default_wallpaper, display_geometry, app_paths)
+            let resized =
+                misc::resize_default_wallpaper(default_wallpaper, display_geometry, app_paths);
+            add_blur(resized, blur_radius)
         }
-        unknown => panic!("Unknown background type '{unknown}'"),
     };
 
-    if let Some(radius) = background_config.blur_radius {
-        misc::add_blur(DynamicImage::from(background), radius).to_rgba8()
-    } else {
-        background
-    }
+    background
 }
 
 fn generate_foreground(
     artwork: RgbaImage,
-    foreground_config: ForegroundConfig,
-    display_geometry: Size,
-    available_geometry: Rect,
+    foreground_config: &ForegroundConfig,
+    display_geometry: &Size,
+    available_geometry: &Rect,
 ) -> RgbaImage {
     let ForegroundConfig {
-        artwork_size,
+        size: artwork_size,
         rounded_corners,
-        spotify_code,
+        panels,
         ..
     } = foreground_config;
 
     let apply_rounded_corners = |img: &mut RgbaImage| {
-        if rounded_corners {
+        if *rounded_corners {
             misc::round_corners(img, CORNER_RADIUS_FRACTION);
         }
     };
 
-    // create transparent base
-    let mut base =
-        RgbaImage::from_pixel(display_geometry[0], display_geometry[1], Rgba([0, 0, 0, 0]));
+    let panel_images: Vec<_> = panels
+        .into_iter()
+        .map(|panel| {
+            let mut curr_panel = match panel {
+                Panel::AlbumArtPanel => misc::fast_resize(&artwork, *artwork_size, *artwork_size),
+                Panel::TrackDetailsPanel {
+                    track_name,
+                    artist_names,
+                    color,
+                } => track_details::track_details(
+                    track_name.clone(),
+                    artist_names.clone(),
+                    *color,
+                    *artwork_size,
+                ),
+                Panel::SpotifyCodePanel { image } => image.to_image(),
+            };
+            apply_rounded_corners(&mut curr_panel);
+            curr_panel
+        })
+        .collect();
 
-    let mut artwork_resized = misc::fast_resize(&artwork, artwork_size, artwork_size);
-
-    apply_rounded_corners(&mut artwork_resized);
+    let mut foreground_height = panel_images.iter().map(|image| image.height()).sum();
 
     let spacing = display_geometry[1] / SPACING_DIVISOR;
-
-    let foreground_height = match spotify_code.as_ref() {
-        Some(buffer) => artwork_size + spacing + buffer.size[1],
-        None => artwork_size,
-    };
-
+    foreground_height += panel_images.iter().count().saturating_sub(1) as u32 * spacing;
     let [w, h, off_x, off_y] = available_geometry;
-    let [x, y] = center_position(
-        [w, h],
-        [artwork_resized.width(), foreground_height],
-        [off_x as i64, off_y as i64],
+
+    let [x, mut y] = misc::center_position(
+        [*w, *h],
+        [*artwork_size, foreground_height],
+        [*off_x as i64, *off_y as i64],
     );
 
-    imageops::overlay(&mut base, &artwork_resized, x, y);
+    // create transparent base
+    let mut base = RgbaImage::from_pixel(display_geometry[0], display_geometry[1], Rgba([0; 4]));
 
-    if let Some(buffer) = spotify_code {
-        let y_code = y + i64::from(artwork_size + spacing);
-        let mut code_image = buffer.to_image();
-        apply_rounded_corners(&mut code_image);
-        imageops::overlay(&mut base, &code_image, x, y_code)
+    for panel_image in panel_images {
+        imageops::overlay(&mut base, &panel_image, x, y);
+        y += (panel_image.height() + spacing) as i64
     }
 
     base
-}
-
-fn center_position(container: Size, content: [u32; 2], offset: [i64; 2]) -> [i64; 2] {
-    [
-        (container[0] as i64 - content[0] as i64) / 2 + offset[0],
-        (container[1] as i64 - content[1] as i64) / 2 + offset[1],
-    ]
 }

@@ -4,9 +4,11 @@ import scipy
 import sklearn
 import xxhash
 from configuration import AppPaths, ConfigManager
-from misc import Color  # noqa: TC002
-from PIL import Image  # noqa: TC002
-from misc import timer
+from misc import (
+    Color,
+    timer,
+)
+from PIL import Image
 
 
 def srgb_to_lin(color_channel: float) -> float:
@@ -37,6 +39,7 @@ def perceived_lightness(Y: float) -> float:  # noqa: N803
 
     return Y ** (1 / 3) * 116 - 16
 
+
 @timer(min_time=50)
 def dominant_colors(image: Image.Image) -> list[Color]:
     image_hash = xxhash.xxh32(image.tobytes("raw")).intdigest()
@@ -62,13 +65,21 @@ def _dominant_colors_cached(image: Image.Image, _image_hash: int) -> list[Color]
     kmeans = sklearn.cluster.MiniBatchKMeans(
         n_clusters=10,
         init="k-means++",
-        max_iter=20,
+        max_iter=10,
         random_state=1000,  # fixed seed for consistent colors
     ).fit(ar)
+
     codes = kmeans.cluster_centers_
 
     vecs, _dist = scipy.cluster.vq.vq(ar, codes)  # assign codes
     counts, _bins = np.histogram(vecs, len(codes))  # count occurrences
+
+    # remove centroids with less than 3% of pixels
+    min_pixels = 0.03 * len(ar)
+    significant = counts >= min_pixels
+
+    codes = codes[significant]
+    counts = counts[significant]
 
     mem.reduce_size(bytes_limit=f"{int(ConfigManager.settings['cache']['size']) / 2}M")
 

@@ -1,8 +1,11 @@
+use crate::{AppPaths, Size};
 use fast_image_resize::{ResizeOptions, Resizer};
-use image::{DynamicImage, RgbaImage};
+use image::{DynamicImage, GrayAlphaImage, ImageBuffer, LumaA, RgbaImage};
 use libblur::{
     ConvolutionMode, EdgeMode, EdgeMode2D, GaussianBlurParams, ThreadingPolicy, gaussian_blur_image,
 };
+use rand::{RngExt, rngs::SmallRng};
+const DROP_SHADOW_BLUR_RADIUS: u32 = 120;
 
 pub fn fast_resize(src_image: &RgbaImage, nwidth: u32, nheight: u32) -> RgbaImage {
     let mut dst_image = RgbaImage::new(nwidth, nheight);
@@ -78,11 +81,36 @@ pub fn round_corners(image: &mut RgbaImage, radius_fraction: f32) {
     }
 }
 
+pub fn generate_drop_shadow(foreground: &RgbaImage, rng: &mut SmallRng) -> RgbaImage {
+    let (width, height) = foreground.dimensions();
+
+    let mask = GrayAlphaImage::from_fn(width, height, |x, y| {
+        let rgba_pixel = foreground.get_pixel(x, y);
+
+        LumaA([0u8, rgba_pixel[3]])
+    });
+
+    let drop_shadow = add_blur(DynamicImage::from(mask), DROP_SHADOW_BLUR_RADIUS).to_luma_alpha8();
+
+    let dithered_drop_shadow =
+        ImageBuffer::from_fn(drop_shadow.width(), drop_shadow.height(), |x: u32, y| {
+            let pixel = drop_shadow.get_pixel(x, y);
+
+            let alpha_8_floor = pixel[1] as i32;
+            let noise = rng.random_range(-3..=3);
+            let dithered = (alpha_8_floor + noise).clamp(0, 255);
+
+            LumaA([0u8, dithered as u8])
+        });
+
+    DynamicImage::from(dithered_drop_shadow).to_rgba8()
+}
+
 // Easier to just replace cache/images/defefault_wallpaper ourselves for consitency with generated wallpapers
 pub fn resize_default_wallpaper(
     default_wallpaper: RgbaImage,
-    display_geometry: [u32; 2],
-    app_paths: &crate::AppPaths,
+    display_geometry: Size,
+    app_paths: &AppPaths,
 ) -> RgbaImage {
     if default_wallpaper.dimensions() != display_geometry.into() {
         let resized_wallpaper =
@@ -96,11 +124,9 @@ pub fn resize_default_wallpaper(
     }
 }
 
-pub fn seed_from_image(image: &RgbaImage) -> u64 {
-    use rustc_hash::FxHasher;
-    use std::hash::Hasher;
-
-    let mut hasher = FxHasher::with_seed(1);
-    hasher.write(image.as_raw());
-    hasher.finish()
+pub fn center_position(container: Size, content: [u32; 2], offset: [i64; 2]) -> [i64; 2] {
+    [
+        (container[0] as i64 - content[0] as i64) / 2 + offset[0],
+        (container[1] as i64 - content[1] as i64) / 2 + offset[1],
+    ]
 }

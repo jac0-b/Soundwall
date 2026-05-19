@@ -12,6 +12,8 @@ from wallpaper import BackgroundType, WindowsWallpaper
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from albumpaper import PauseStateManager
+
 VERSION = Version("5.0b1")
 
 
@@ -21,7 +23,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         icon: QtGui.QIcon,
         parent: QtWidgets.QWidget,
         signal: QtCore.Signal,
-        pause_state_manager,
+        pause_state_manager: PauseStateManager,
     ) -> None:
         super().__init__(icon, parent)
         self.setToolTip("AlbumPaper")
@@ -131,10 +133,8 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         self.pause_item.setIcon(
             QtGui.QIcon(
                 str(
-                    (
-                        icon_path / self.icon_color / f"{options['icon']}.png"
-                    ).absolute()
-                )
+                    (icon_path / self.icon_color / f"{options['icon']}.png").absolute(),
+                ),
             ),
         )
         self.pause_item.setEnabled(options["enabled"])
@@ -157,7 +157,10 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
             except Exception as e:
                 print(f"Error setting default wallpaper: {e}")
             # Use longer delay to ensure context menu closes before app exits
-            QtCore.QTimer.singleShot(100, lambda: QtWidgets.QApplication.exit(exit_code))
+            QtCore.QTimer.singleShot(
+                100,
+                lambda: QtWidgets.QApplication.exit(exit_code),
+            )
 
         return exit_function
 
@@ -197,14 +200,22 @@ class SettingsWindow(QtWidgets.QWidget):
         ):
             settings_icon_path = str(
                 (
-                    AppPaths.PROJECT_ROOT / "assets" / "icons" / "white" / "settings.png"
-                ).absolute()
+                    AppPaths.PROJECT_ROOT
+                    / "assets"
+                    / "icons"
+                    / "white"
+                    / "settings.png"
+                ).absolute(),
             )
         else:
             settings_icon_path = str(
                 (
-                    AppPaths.PROJECT_ROOT / "assets" / "icons" / "black" / "settings.png"
-                ).absolute()
+                    AppPaths.PROJECT_ROOT
+                    / "assets"
+                    / "icons"
+                    / "black"
+                    / "settings.png"
+                ).absolute(),
             )
 
         if Path(settings_icon_path).exists():
@@ -454,16 +465,14 @@ class BackgroundTab(QtWidgets.QWidget):
 
         # gradient section
 
-        gradient_checkboxes = [
-            linear_gradient_checkbox := ConfigManager.register(
-                ("background", BackgroundType.LINEAR_GRADIENT, "enabled"),
-                QtWidgets.QCheckBox("Linear Gradient"),
-            ),
-            radial_gradient_checkbox := ConfigManager.register(
-                ("background", BackgroundType.RADIAL_GRADIENT, "enabled"),
-                QtWidgets.QCheckBox("Radial Gradient"),
-            ),
-        ]
+        linear_gradient_checkbox = ConfigManager.register(
+            ("background", BackgroundType.LINEAR_GRADIENT, "enabled"),
+            QtWidgets.QCheckBox("Linear Gradient"),
+        )
+        radial_gradient_checkbox = ConfigManager.register(
+            ("background", BackgroundType.RADIAL_GRADIENT, "enabled"),
+            QtWidgets.QCheckBox("Radial Gradient"),
+        )
 
         gradient_color_groupbox = QtWidgets.QGroupBox("Gradient Color")
         gradient_color_groupbox.setLayout(QtWidgets.QVBoxLayout())
@@ -511,8 +520,7 @@ class BackgroundTab(QtWidgets.QWidget):
         colored_noise_groupbox.layout().addWidget(colored_noise_groupbox.slider, 0, 1)
         colored_noise_groupbox.layout().addWidget(colored_noise_groupbox.spin_box, 0, 2)
 
-        # lowpoly section
-        #############################################################################################
+        # geometrize section
 
         geometry_groupbox = QtWidgets.QGroupBox("Geometry")
         geometry_groupbox.setLayout(QtWidgets.QGridLayout())
@@ -525,7 +533,7 @@ class BackgroundTab(QtWidgets.QWidget):
             QtWidgets.QSpinBox(),
         )
 
-        min_detail_level, max_detail_level = 1, 8
+        min_detail_level, max_detail_level = 1, 6
 
         geometry_groupbox.slider.valueChanged.connect(
             geometry_groupbox.spin_box.setValue,
@@ -549,11 +557,17 @@ class BackgroundTab(QtWidgets.QWidget):
             QtWidgets.QCheckBox("Pointillist"),
         )
 
+        shapes_checkbox = ConfigManager.register(
+            ("background", BackgroundType.SHAPES, "enabled"),
+            QtWidgets.QCheckBox("Shapes"),
+        )
+
         geometry_groupbox.layout().addWidget(QtWidgets.QLabel("Detail Level"), 0, 0)
         geometry_groupbox.layout().addWidget(geometry_groupbox.slider, 0, 1)
         geometry_groupbox.layout().addWidget(geometry_groupbox.spin_box, 0, 2)
         geometry_groupbox.layout().addWidget(lowpoly_checkbox, 1, 0)
         geometry_groupbox.layout().addWidget(pointillist_checkbox, 2, 0)
+        geometry_groupbox.layout().addWidget(shapes_checkbox, 3, 0)
 
         # album art section
 
@@ -597,7 +611,7 @@ class BackgroundTab(QtWidgets.QWidget):
         self.layout.addWidget(self.selected_background_groupbox)
 
 
-class ForegroundTab(QtWidgets.QGroupBox):
+class ForegroundTab(QtWidgets.QWidget):
     def __init__(self, parent: Self | None = None) -> None:
         super().__init__(parent)
 
@@ -624,38 +638,73 @@ class ForegroundTab(QtWidgets.QGroupBox):
         self.spin_box.setMaximum(max_res)
         self.spin_box.setSingleStep(interval)
 
-        rounded_corners_checkbox = ConfigManager.register(
-            ("settings", "foreground", "rounded_corners"),
-            QtWidgets.QCheckBox("Rounded Corners"),
-        )
-
         drop_shadow_checkbox = ConfigManager.register(
             ("settings", "foreground", "drop_shadow"),
             QtWidgets.QCheckBox("Drop Shadow"),
         )
 
-        spotify_codes_checkbox = ConfigManager.register(
-            ("settings", "foreground", "spotify_code"),
-            QtWidgets.QCheckBox("Show Spotify Code"),
-        )
+        self.general_groupbox = QtWidgets.QGroupBox()
+        self.general_groupbox.setLayout(QtWidgets.QGridLayout())
+        self.general_groupbox.setTitle("General")
 
-        layout = QtWidgets.QGridLayout()
-        layout.addWidget(label, 1, 0)
-        layout.addWidget(self.slider, 1, 1)
-        layout.addWidget(self.spin_box, 1, 2)
-        layout.addWidget(rounded_corners_checkbox, 2, 0, 1, 3)
-        layout.addWidget(drop_shadow_checkbox, 3, 0, 1, 3)
-        layout.addWidget(spotify_codes_checkbox, 4, 0, 1, 3)
+        self.general_groupbox.layout().addWidget(label, 1, 0)
+        self.general_groupbox.layout().addWidget(self.slider, 1, 1)
+        self.general_groupbox.layout().addWidget(self.spin_box, 1, 2)
+        self.general_groupbox.layout().addWidget(drop_shadow_checkbox, 2, 0, 1, 3)
+        self.general_groupbox.layout().setAlignment(QtCore.Qt.AlignTop)
+
+        self.panels_groupbox = QtWidgets.QGroupBox()
+        self.panels_groupbox.setLayout(QtWidgets.QVBoxLayout())
+        self.panels_groupbox.layout().addWidget(PanelsList())
+        self.panels_groupbox.setTitle("Order Panels")
+
+        layout = QtWidgets.QVBoxLayout()
+        layout.addWidget(self.general_groupbox)
+        layout.addWidget(self.panels_groupbox)
         layout.setAlignment(QtCore.Qt.AlignTop)
+        layout.setContentsMargins(0, 0, 0, 0)
 
-        self.setTitle("Show Foreground Art")
         self.setLayout(layout)
-        self.setCheckable(True)
+
+
+class PanelsList(QtWidgets.QListWidget):
+    def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
+        super().__init__(*args, **kwargs)
 
         ConfigManager.register(
-            ("settings", "foreground", "enabled"),
+            ("settings", "foreground", "selected_panels"),
             self,
         )
+
+        self.setDragDropMode(
+            QtWidgets.QAbstractItemView.DragDropMode.DragDrop,
+        )
+        self.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        self.setFixedHeight(100)
+
+    def set(self, selected: list[str]) -> None:
+        panel_names = {"Album Art", "Track Details", "Spotify Code"}
+        for item_name in selected:
+            item = QtWidgets.QListWidgetItem(item_name)
+            item.setCheckState(QtCore.Qt.CheckState.Checked)
+            self.addItem(item)
+
+        for item_name in panel_names - set(selected):
+            item = QtWidgets.QListWidgetItem(item_name)
+            item.setCheckState(QtCore.Qt.CheckState.Unchecked)
+            self.addItem(item)
+
+    def get(self) -> list[str]:
+        return [
+            item.text()
+            for i in range(self.count())
+            if (item := self.item(i)).checkState()
+            == QtCore.Qt.CheckState.Checked
+        ]
 
 
 class ServiceSettings(QtWidgets.QWidget):

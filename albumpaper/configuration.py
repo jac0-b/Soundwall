@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from typing import Any
 
 import configobj
 import configobj.validate
@@ -127,6 +128,9 @@ class ConfigManager:
         if isinstance(widget, QtWidgets.QComboBox):
             return widget.currentIndex()
 
+        if isinstance(widget, QtWidgets.QListWidget):
+            return widget.get()
+
         msg = "Unknown Widget Type"
         raise ValueError(msg)
 
@@ -135,7 +139,7 @@ class ConfigManager:
         cls,
         widget: QtWidgets.QWidget,
         *,
-        value: bool | int | str,
+        value: Any,  # noqa: ANN401
     ) -> None:
         if isinstance(widget, (QtWidgets.QCheckBox, QtWidgets.QGroupBox)):
             widget.setChecked(value)
@@ -148,6 +152,9 @@ class ConfigManager:
 
         if isinstance(widget, QtWidgets.QComboBox):
             widget.setCurrentIndex(value)
+
+        if isinstance(widget, QtWidgets.QListWidget):
+            widget.set(value)
 
     @classmethod
     def update_settings(cls) -> None:

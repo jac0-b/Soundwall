@@ -9,23 +9,46 @@ class PythonImageBuffer:
         self.size = image.size
         self.buffer = image.tobytes()
 
+
+@dataclass(frozen=True)
+class AlbumArtPanel:
+    pass
+
+
+@dataclass(kw_only=True)
+class TrackDetailsPanel:
+    track_name: str
+    artist_names: list[str]
+    color: Color
+
+
+@dataclass(kw_only=True)
+class SpotifyCodePanel:
+    image: PythonImageBuffer
+
+type Panel = AlbumArtPanel | TrackDetailsPanel | SpotifyCodePanel
+
 @dataclass(kw_only=True)
 class ForegroundConfig:
-    show_artwork: bool
-    artwork_size: int | None
+    size: int
     drop_shadow: bool
     rounded_corners: bool
-    spotify_code: PythonImageBuffer | None
+    panels: list[Panel]
 
 
-@dataclass(kw_only=True)
-class BackgroundConfig:
-    background_type: str
-    blur_radius: int | None = None
-    color1: Color | None = None
-    color2: Color | None = None
-    no_colors: int | None = None
-    n_samples: int | None = None
+type BackgroundConfig = (
+    SolidColor
+    | LinearGradient
+    | RadialGradient
+    | ColoredNoise
+    | Lowpoly
+    | Voronoi
+    | Pointillist
+    | Shapes
+    | AlbumArtPanel
+    | DefaultWallpaper
+)
+
 
 @dataclass(kw_only=True)
 class GenerationConfig:
@@ -35,3 +58,58 @@ class GenerationConfig:
     foreground: ForegroundConfig
     display_geometry: tuple[int, int]
     available_geometry: tuple[int, int, int, int]
+
+
+@dataclass(kw_only=True)
+class SolidColor:
+    color: Color
+
+
+@dataclass(kw_only=True)
+class LinearGradient:
+    color1: Color
+    color2: Color
+
+
+@dataclass(kw_only=True)
+class RadialGradient:
+    color1: Color
+    color2: Color
+
+
+@dataclass(kw_only=True)
+class ColoredNoise:
+    color1: Color
+    color2: Color
+    n_colors: int
+    blur_radius: int | None
+
+
+@dataclass(kw_only=True)
+class Lowpoly:
+    n_samples: int
+
+
+@dataclass(kw_only=True)
+class Voronoi:
+    n_samples: int
+
+
+@dataclass(kw_only=True)
+class Pointillist:
+    n_samples: int
+
+
+@dataclass(kw_only=True)
+class Shapes:
+    n_samples: int
+
+
+@dataclass(kw_only=True)
+class AlbumArt:
+    blur_radius: int | None
+
+
+@dataclass(kw_only=True)
+class DefaultWallpaper:
+    blur_radius: int | None

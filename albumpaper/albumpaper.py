@@ -7,8 +7,8 @@ import os
 import sys
 import threading
 import time
-from pathlib import Path
 import winreg
+from pathlib import Path
 
 import imagegen
 import misc
@@ -22,7 +22,7 @@ from PIL import Image
 from PySide6 import QtCore, QtGui, QtWidgets
 from spotifyauth import SpotifyAuth
 from ui import SystemTrayIcon
-from wallpaper import GenerateWallpaper, WindowsWallpaper
+from wallpaper import BackgroundType, GenerateWallpaper, WindowsWallpaper
 
 
 class CurrentArt:
@@ -229,10 +229,48 @@ class SpotifyTrack(Track):  # noqa: PLW1641
             return NotImplemented
         return self.track_id == other.track_id
 
+class PauseStateSignals(QtCore.QObject):
+    pause_state = QtCore.Signal(str)
+
+
+class PauseStateManager:
+    def __init__(self, signal: QtCore.Signal) -> None:
+        self.user_pause = ConfigManager.settings["miscellaneous"]["paused"]
+        self.battery_saver = False
+
+        mutex = QtCore.QMutex()
+        self.locker = QtCore.QMutexLocker(mutex)
+        self.signal = signal
+
+    def set_pause(self, *, paused: bool) -> None:
+        with self.locker:
+            self.user_pause = paused
+            ConfigManager.settings["miscellaneous"]["paused"] = self.user_pause
+            ConfigManager.save_widget_state()
+        self.send_signal()
+
+    def toggle_pause(self) -> None:
+        self.set_pause(paused = not self.user_pause)
+
+    def set_battery_saver(self, *, enabled: bool) -> None:
+        with self.locker:
+            self.battery_saver = enabled
+        self.send_signal()
+
+    def _state(self) -> str:
+        with self.locker:
+            if self.battery_saver:
+                return "battery_saver"
+            if self.user_pause:
+                return "disabled"
+            return "enabled"
+
+    def send_signal(self) -> None:
+        self.signal.pause_state.emit(self._state())
 
 class BatterySaverCheckThread(QtCore.QThread):
     # https://stackoverflow.com/a/33150936
-    def __init__(self, pause_state_manager) -> None:  # noqa: ANN001
+    def __init__(self, pause_state_manager: PauseStateManager) -> None:
         QtCore.QThread.__init__(self, parent=None)
         self.pause_state_manager = pause_state_manager
 
@@ -249,7 +287,7 @@ class BatterySaverCheckThread(QtCore.QThread):
                 # To prevent constantly setting desktop to default/generated
                 # TODO implement a more elegant solution
                 if battery_saver_enabled_previous is not battery_saver_enabled:
-                    self.pause_state_manager.set_battery_saver(battery_saver_enabled)
+                    self.pause_state_manager.set_battery_saver(enabled=battery_saver_enabled)
 
                 battery_saver_enabled_previous = battery_saver_enabled
                 self.sleep.wait(1)
@@ -337,43 +375,6 @@ class WorkerThread(QtCore.QThread):
         self.check_state()
 
 
-class PauseStateSignals(QtCore.QObject):
-    pause_state = QtCore.Signal(str)
-
-
-class PauseStateManager:
-    def __init__(self, signal: QtCore.Signal) -> None:
-        self.user_pause = ConfigManager.settings["miscellaneous"]["paused"]
-        self.battery_saver = False
-
-        mutex = QtCore.QMutex()
-        self.locker = QtCore.QMutexLocker(mutex)
-        self.signal = signal
-
-    def toggle_pause(self) -> None:
-        with self.locker:
-            self.user_pause = not self.user_pause
-            ConfigManager.settings["miscellaneous"]["paused"] = self.user_pause
-            ConfigManager.save_widget_state()
-        self.send_signal()
-
-    def set_battery_saver(self, *, enabled: bool) -> None:
-        with self.locker:
-            self.battery_saver = enabled
-        self.send_signal()
-
-    def _state(self) -> str:
-        with self.locker:
-            if self.battery_saver:
-                return "battery_saver"
-            if self.user_pause:
-                return "disabled"
-            return "enabled"
-
-    def send_signal(self) -> None:
-        self.signal.pause_state.emit(self._state())
-
-
 class OnStartup:
     """
     Some methods to run when the program starts
@@ -448,10 +449,13 @@ class OnStartup:
 
         winreg.CloseKey(key)
 
-
-RESTART_EXIT_CODE = 1
+    @staticmethod
+    def pause_no_background_enabled(pause_state_manager: PauseStateManager) -> None:
+        if not any(ConfigManager.background[bg]["enabled"] for bg in BackgroundType):
+            pause_state_manager.set_pause(paused=True)
 
 if __name__ in "__main__":
+    RESTART_EXIT_CODE = 1
     exit_code = RESTART_EXIT_CODE
     app_log = OnStartup.start_logger()
 
@@ -467,6 +471,8 @@ if __name__ in "__main__":
             pause_state_signals = PauseStateSignals()
 
             pause_state_manager = PauseStateManager(pause_state_signals)
+
+            OnStartup.pause_no_background_enabled(pause_state_manager)
 
             enabled_icon = QtGui.QIcon(
                 str(
