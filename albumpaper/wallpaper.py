@@ -187,22 +187,22 @@ class GenerateWallpaper:
             [bg[1] for bg in backgrounds if ConfigManager.background[bg[0]]["enabled"]],
         )(track)
 
+        generation_config = structs.GenerationConfig(
+            project_root=str(AppPaths.PROJECT_ROOT.absolute()),
+            artwork=structs.PythonImageBuffer(track.artwork),
+            background=background_config,
+            foreground=structs.ForegroundConfig(
+                size=self.artwork_size,
+                drop_shadow=self.drop_shadow,
+                rounded_corners=self.rounded_corners,
+                panels=self.get_panels(track),
+            ),
+            display_geometry=self.display_geometry[:2],
+            available_geometry=self.available_geometry,
+        )
+
         with timer(label=background_config.__class__.__name__):
-            albumpaper_rs.generate_save_wallpaper(
-                structs.GenerationConfig(
-                    project_root=str(AppPaths.PROJECT_ROOT.absolute()),
-                    artwork=structs.PythonImageBuffer(track.artwork),
-                    background=background_config,
-                    foreground=structs.ForegroundConfig(
-                        size=self.artwork_size,
-                        drop_shadow=self.drop_shadow,
-                        rounded_corners=self.rounded_corners,
-                        panels=self.get_panels(track),
-                    ),
-                    display_geometry=self.display_geometry[:2],
-                    available_geometry=self.available_geometry,
-                ),
-            )
+            albumpaper_rs.generate_save_wallpaper(generation_config)
 
     def get_panels(self, track: Track) -> list[structs.Panel]:
         panels: list[structs.Panel] = []
@@ -291,7 +291,7 @@ class GenerateWallpaper:
             else None
         )
 
-        return structs.AlbumArtPanel(
+        return structs.AlbumArt(
             blur_radius=blur_radius,
         )
 

@@ -47,6 +47,14 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
 
         self.context_menu.addSeparator()
 
+        about_item = self.context_menu.addAction(
+            self.get_icon("info.png"),
+            "About",
+        )
+        about_item.triggered.connect(lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/jac0-b/AlbumPaper")))
+
+        self.context_menu.addSeparator()
+
         settings_item = self.context_menu.addAction(
             self.get_icon("settings.png"),
             "Settings",

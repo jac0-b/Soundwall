@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import functools
-import inspect
 import time
 from dataclasses import dataclass
 from io import BytesIO
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import joblib
 import requests
@@ -18,8 +17,15 @@ if TYPE_CHECKING:
     from albumpaper import Track
 
 
-class timer[R]:
-    def __init__(self, func: Callable[..., R] = None, *, label: str = None, min_time: float = 0, max_time: float = 1e100):
+class timer[R]:  # noqa: N801
+    def __init__(
+        self,
+        func: Callable[..., R] | None = None,
+        *,
+        label: str | None = None,
+        min_time: float = 0,
+        max_time: float = 1e100,
+    ) -> None:
         self.min_time = min_time
         self.max_time = max_time
         self._func = None
@@ -34,7 +40,7 @@ class timer[R]:
     def label(self) -> str:
         return self._label or getattr(self._func, "__name__", "block")
 
-    def __call__(self, *args, **kwargs):
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
         if self._func is None:
             func = args[0]
             functools.update_wrapper(self, func)
@@ -44,18 +50,18 @@ class timer[R]:
         with self:
             return self._func(*args, **kwargs)
 
-    def __enter__(self) -> "timer":
+    def __enter__(self) -> Self:
         self._start = time.time()
         return self
 
-    def __exit__(self, *exc_info) -> bool:
+    def __exit__(self, *exc_info) -> bool:  # noqa: ANN002
         self.elapsed = (time.time() - self._start) * 1000
         if self.min_time <= self.elapsed <= self.max_time:
             print(f"{self.label} took {self.elapsed:.1f} ms")
         return False
 
 
-@timer(min_time = 100)
+@timer(min_time=100)
 def download_image(url: str) -> Image.Image | None:
     try:
         response_content = _download_image_cached(url)
@@ -63,11 +69,8 @@ def download_image(url: str) -> Image.Image | None:
     except requests.exceptions.MissingSchema:
         return None
 
-def clamp(num: float | int, min_: float | int, max_: float | int) -> float | int:
-    return max(min_, min(max_, num))
-
 # Factored out into a separate function to only cache compressed jpeg
-mem = joblib.Memory(AppPaths.PROJECT_ROOT / "cache" / "jpeg", verbose=0)
+mem = joblib.Memory(AppPaths.PROJECT_ROOT / "cache" / "downloaded_images", verbose=0)
 
 
 @mem.cache
