@@ -18,6 +18,31 @@ if TYPE_CHECKING:
 VERSION = Version("5.0b1")
 
 
+class GitHubLink:
+    BASE = "https://github.com/jac0-b/Soundwall"
+    RELEASES = f"{BASE}/releases"
+    LATEST_RELEASE = f"{BASE}/releases/latest"
+    ISSUES = f"{BASE}/issues"
+    WIKI_API_KEYS = f"{BASE}/wiki/Getting-API-Keys"
+    LATEST_RELEASE_API = "https://api.github.com/repos/jac0-b/Soundwall/releases/latest"
+
+
+class LinkLabel(QtWidgets.QLabel):
+    def __init__(
+        self,
+        url: str,
+        text: str,
+        *args,  # noqa: ANN002
+        **kwargs,  # noqa: ANN003
+    ) -> None:
+        super().__init__(f'<a href="{url}">{text}</a>', *args, **kwargs)
+        self.setOpenExternalLinks(True)
+
+
+def link_opener(url: str) -> Callable:
+    return lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+
+
 class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
     def __init__(
         self,
@@ -52,11 +77,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
             self.get_icon("info.png"),
             "About",
         )
-        about_item.triggered.connect(
-            lambda: QtGui.QDesktopServices.openUrl(
-                QtCore.QUrl("https://github.com/jac0-b/Soundwall"),
-            ),
-        )
+        about_item.triggered.connect(link_opener(GitHubLink.BASE))
 
         self.context_menu.addSeparator()
 
@@ -68,9 +89,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         self.settings_window = SettingsWindow(self)
         ConfigManager.init_widgets()
 
-        self.messageClicked.connect(
-            self.open_link("https://github.com/jac0-b/Soundwall/releases"),
-        )
+        self.messageClicked.connect(link_opener(GitHubLink.RELEASES))
 
         suggested_update = self.suggest_update()
         if suggested_update is not None:
@@ -80,11 +99,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
                 self.get_icon("update.png"),
                 f"Update avaliable (v{suggested_update})",
             )
-            release_item.triggered.connect(
-                self.open_link(
-                    "https://www.github.com/jac0-b/Soundwall/releases/latest",
-                ),
-            )
+            release_item.triggered.connect(link_opener(GitHubLink.LATEST_RELEASE))
 
             self.showMessage("New update", f"Update v{suggested_update} available")
 
@@ -160,9 +175,6 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
         WindowsWallpaper.cache_current()
         self.showMessage("Saved", "Wallpaper saved as default")
 
-    def open_link(self, link: str) -> Callable:
-        return lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(link))
-
     def exit(self, exit_code: int) -> Callable:
         def exit_function() -> None:
             try:
@@ -182,10 +194,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
             return None
 
         try:
-            response = requests.get(
-                "https://api.github.com/repos/jac0-b/Soundwall/releases/latest",
-                timeout=1,
-            )
+            response = requests.get(GitHubLink.LATEST_RELEASE_API, timeout=1)
             latest_version: Version = Version(response.json()["tag_name"])
         except:  # noqa: E722
             return None
@@ -235,18 +244,32 @@ class SettingsWindow(QtWidgets.QWidget):
             self.my_icon = QtGui.QIcon(settings_icon_path)
             self.setWindowIcon(self.my_icon)
 
-        self.main_layout = QtWidgets.QHBoxLayout()
+        self.main_layout = QtWidgets.QGridLayout()
 
         self.main_layout.setContentsMargins(0, 0, 0, 0)
 
+        self.setMaximumWidth(900)
+
         sidebar = Sidebar(self)
+
+        save_button_layout = QtWidgets.QVBoxLayout()
+        save_button = QtWidgets.QPushButton("Save")
+        save_button.clicked.connect(self.save)
+        save_button.setFixedHeight(40)
+        save_button_layout.addWidget(save_button)
+        save_button_layout.setContentsMargins(5, 0, 5, 5)
+
         general_settings = GeneralSettings(self)
         wallpaper_settings = WallpaperSettings(self)
         service_settings = ServiceSettings(self)
 
-        self.main_layout.addWidget(sidebar)
+        self.main_layout.addWidget(sidebar, 0, 0, 2, 1)
         self.settings_pages = QtWidgets.QStackedWidget()
-        self.main_layout.addWidget(self.settings_pages)
+        self.main_layout.addWidget(self.settings_pages, 0, 1, 1, 1)
+        self.main_layout.addLayout(save_button_layout, 1, 1, 1, 1)
+
+        self.main_layout.setColumnStretch(0, 1)
+        self.main_layout.setColumnStretch(1, 3)
 
         self.settings_pages.addWidget(general_settings)
         self.settings_pages.addWidget(wallpaper_settings)
@@ -254,25 +277,21 @@ class SettingsWindow(QtWidgets.QWidget):
 
         self.setLayout(self.main_layout)
 
-    def closeEvent(self, event: QtCore.QEvent) -> None:
-        self.save(event)
-
-    def save(self, event: QtCore.QEvent) -> None:
+    def save(self, _: bool) -> None:  # noqa: FBT001
         err_message = ConfigManager.validate_service()
         print(err_message)
         if err_message:
             self.tray_icon.showMessage(err_message, "")
-            event.ignore()
         elif not ConfigManager.validate_background_enabled():
             self.tray_icon.showMessage(
-                "No Background Selected", "Select at least one background",
+                "No Background Selected",
+                "Select at least one background",
             )
-            event.ignore()
         else:
             ConfigManager.save_widget_state()
-            event.accept()
             # Use longer delay to ensure close event completes before app exits
             QtCore.QTimer.singleShot(100, lambda: QtWidgets.QApplication.exit(1))
+            self.close()
 
     def openEvent(self, _event: QtCore.QEvent) -> None:
         if ConfigManager.validate_service():
@@ -286,16 +305,14 @@ class GeneralSettings(QtWidgets.QWidget):
         self.info_panel = QtWidgets.QWidget()
         self.info_panel.setLayout(QtWidgets.QVBoxLayout())
         self.info_panel.layout().setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft)
-        self.info_panel.setStyleSheet("background-color; rgba(128, 128, 128, 20)")
 
         ap_label = QtWidgets.QLabel("Soundwall")
         ap_label.setStyleSheet("font-size: 36px;")
 
-        gh_link = "https://github.com/jac0-b/Soundwall"
         links_label = QtWidgets.QLabel(
-            f"""<a href="{gh_link}">GitHub</a><br>
-                <a href="{gh_link}/releases">Releases</a><br>
-                <a href="{gh_link}/issues">Report a bug</a><br>
+            f"""<a href="{GitHubLink.BASE}">GitHub</a><br>
+                <a href="{GitHubLink.BASE}/releases">Releases</a><br>
+                <a href="{GitHubLink.BASE}/issues">Report a bug</a><br>
                 <a href="https://www.buymeacoffee.com/jac0b">Support Soundwall</a>""",
         )
         links_label.setOpenExternalLinks(True)
@@ -303,7 +320,11 @@ class GeneralSettings(QtWidgets.QWidget):
         self.info_panel.layout().addWidget(ap_label)
         self.info_panel.layout().addWidget(links_label)
 
-        self.default_wallpaper_widget = DefaultWallpaperPreview(self)
+        self.default_wallpaper_layout = QtWidgets.QVBoxLayout()
+        self.default_wallpaper_layout.addWidget(DefaultWallpaperPreview(self))
+        self.default_wallpaper_widget = DefaultWallpaperGroupBox()
+        self.default_wallpaper_widget.setLayout(self.default_wallpaper_layout)
+        self.default_wallpaper_widget.setTitle("Default Wallpaper")
 
         cache_size_label = QtWidgets.QLabel("Cache Size (MB)")
         cache_size_label.setToolTip(
@@ -332,12 +353,13 @@ class GeneralSettings(QtWidgets.QWidget):
 
         # layout
         self.setLayout(QtWidgets.QGridLayout())
-        self.layout().setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
+        self.layout().setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignTop,
+        )
         # info panel
         self.layout().addWidget(self.info_panel, 0, 0, 1, 2)
-        # settins
-        self.layout().addWidget(QtWidgets.QLabel("Default Wallpaper"), 1, 0)
-        self.layout().addWidget(self.default_wallpaper_widget, 1, 1)
+        # settings
+        self.layout().addWidget(self.default_wallpaper_widget, 1, 0, 1, 2)
         self.layout().addWidget(cache_size_label, 2, 0)
         self.layout().addWidget(self.cache_size_spinbox, 2, 1)
         self.layout().addWidget(QtWidgets.QLabel("Check for updates"), 3, 0)
@@ -348,58 +370,122 @@ class GeneralSettings(QtWidgets.QWidget):
         self.layout().addWidget(self.run_at_startup_checkbox, 5, 1)
 
 
+class DefaultWallpaperGroupBox(QtWidgets.QGroupBox):
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        # Account for the groupbox title bar and margins
+        margins = self.contentsMargins()
+        inner_width = width - margins.left() - margins.right()
+
+        child = self.layout().itemAt(0).widget()
+        inner_height = child.heightForWidth(inner_width) if child else 0
+
+        return inner_height + margins.top() + margins.bottom()
+
+    def sizeHint(self) -> QtCore.QSize:
+        w = super().sizeHint().width()
+        return QtCore.QSize(w, self.heightForWidth(w))
+
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        if event.size().width() != event.oldSize().width():
+            self.updateGeometry()
+        super().resizeEvent(event)
+
+
 class DefaultWallpaperPreview(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
 
+        # Label lives directly on self, not inside the overlay
         self.label = QtWidgets.QLabel(self)
 
-        self.update_pixmap()
-        self.setFixedSize(self.pixmap.size())
+        self._original_pixmap = QtGui.QPixmap(AppPaths.DEFAULT_WALLPAPER)
 
+        # Overlay is a sibling of label, both children of self
         self.overlay = QtWidgets.QWidget(self)
-        self.overlay.setFixedSize(self.pixmap.size())
         self.overlay.setStyleSheet("background-color: rgba(0, 0, 0, 150);")
         self.overlay.hide()
 
-        # Buttons inside the overlay
+        # Button lives inside the overlay only
         set_current_btn = QtWidgets.QPushButton("Set to Current")
-
         color = set_current_btn.palette().color(set_current_btn.backgroundRole())
-
         set_current_btn.setFixedWidth(100)
         set_current_btn.setStyleSheet(
-            f"background-color:rgba({color.red()},{color.green()},{color.blue()},255);",
+            f"background-color: rgba({color.red()},{color.green()},{color.blue()},255);",
         )
-
         set_current_btn.clicked.connect(self.set_default_wallpaper)
 
-        layout = QtWidgets.QHBoxLayout(self.overlay)
-        layout.setAlignment(QtCore.Qt.AlignCenter)
+        self.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
 
-        layout.addWidget(set_current_btn)
+        overlay_layout = QtWidgets.QHBoxLayout(self.overlay)
+        overlay_layout.setAlignment(QtCore.Qt.AlignCenter)
+        overlay_layout.addWidget(set_current_btn)
 
     def enterEvent(self, _event: QtCore.QEvent) -> None:
         self.overlay.show()
+        self.overlay.raise_()
 
     def leaveEvent(self, _event: QtCore.QEvent) -> None:
         self.overlay.hide()
 
     def showEvent(self, event: QtCore.QEvent) -> None:
-        self.update_pixmap()
+        self.update_layout()
         super().showEvent(event)
-
-    def update_pixmap(self) -> None:
-        w = 320
-        self.pixmap = QtGui.QPixmap(AppPaths.DEFAULT_WALLPAPER).scaledToWidth(
-            w,
-            QtCore.Qt.SmoothTransformation,
-        )
-        self.label.setPixmap(self.pixmap)
 
     def set_default_wallpaper(self) -> None:
         WindowsWallpaper.cache_current()
-        self.update_pixmap()
+        self._original_pixmap = QtGui.QPixmap(AppPaths.DEFAULT_WALLPAPER)
+        self.resize_pixmap()
+
+    def pixmap_rect(self) -> QtCore.QRect:
+        if not hasattr(self, "pixmap") or self.pixmap.isNull():
+            return QtCore.QRect()
+        pw, ph = self.pixmap.width(), self.pixmap.height()
+        return QtCore.QRect(
+            (self.width() - pw) // 2,
+            (self.height() - ph) // 2,
+            pw,
+            ph,
+        )
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        if self._original_pixmap.isNull():
+            return width * 9 // 16
+        ratio = self._original_pixmap.height() / self._original_pixmap.width()
+        return int(width * ratio)
+
+    def sizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(400, self.heightForWidth(400))
+
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        if event.size().width() != event.oldSize().width():
+            self.updateGeometry()  # tells parent layout to re-query heightForWidth
+        self.update_layout()
+        super().resizeEvent(event)
+
+    def update_layout(self) -> None:
+        self.resize_pixmap()
+        rect = self.pixmap_rect()
+        self.label.setGeometry(rect)
+        self.overlay.setGeometry(rect)
+        self.overlay.raise_()
+
+    def resize_pixmap(self) -> None:
+        if self.width() == 0:
+            return
+        self.pixmap = self._original_pixmap.scaledToWidth(
+            self.width(),
+            QtCore.Qt.TransformationMode.SmoothTransformation,
+        )
+        self.label.setPixmap(self.pixmap)
 
 
 class WallpaperSettings(QtWidgets.QWidget):
@@ -633,7 +719,7 @@ class ForegroundTab(QtWidgets.QWidget):
     def __init__(self, parent: Self | None = None) -> None:
         super().__init__(parent)
 
-        min_res, max_res = 50, 1950
+        min_res, max_res = 300, 1950
         interval = 50
 
         self.slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
@@ -747,19 +833,19 @@ class ServiceSettings(QtWidgets.QWidget):
         self.main_layout.addRow("Service", self.service_combo)
         self.main_layout.addRow(self.api_keys_stacked)
 
-        def create_help_link(service_name: str) -> QtWidgets.QLabel:
-            page = "https://github.com/jac0-b/Soundwall/wiki/Getting-API-Keys"
-            help_link = QtWidgets.QLabel(
-                f'<a href="{page}#{service_name.replace(".", "")}">'
-                f"Where do I find {service_name} API keys?</a>",
-            )
-            help_link.linkActivated.connect(
-                lambda link: QtGui.QDesktopServices.openUrl(QtCore.QUrl(link)),
-            )
-            return help_link
-
         # spotify section
         # API Keys
+        spotify_api_link = LinkLabel(
+            f"{GitHubLink.WIKI_API_KEYS}#spotify",
+            "(Premium Only) How do I get Spotify API keys?",
+        )
+
+        lastfm_api_link = LinkLabel(
+            f"{GitHubLink.WIKI_API_KEYS}#lastfm",
+            "How do I get Last.fm API keys?",
+        )
+        lastfm_api_link.setOpenExternalLinks(True)
+
         secrets_group = QtWidgets.QGroupBox("Credentials")
         secrets_layout = QtWidgets.QFormLayout()
         secrets_group.setLayout(secrets_layout)
@@ -790,7 +876,7 @@ class ServiceSettings(QtWidgets.QWidget):
         widget.setLayout(layout)
         secrets_layout.addRow("Client ID", self.spotify_client_id)
         secrets_layout.addRow("Client Secret", self.spotify_client_secret)
-        secrets_layout.addRow(create_help_link("Spotify"))
+        secrets_layout.addRow(spotify_api_link)
         layout.addRow(secrets_group)
         layout.addRow("Sync from", self.spotify_specific_device_checkbox)
 
@@ -818,7 +904,7 @@ class ServiceSettings(QtWidgets.QWidget):
         widget.setLayout(layout)
         secrets_layout.addRow("Username", self.lastfm_username)
         secrets_layout.addRow("API Key", self.lastfm_api_key)
-        secrets_layout.addRow(create_help_link("Last.fm"))
+        secrets_layout.addRow(lastfm_api_link)
 
         layout.addRow(secrets_group)
 
@@ -830,25 +916,31 @@ class Sidebar(QtWidgets.QLabel):
         super().__init__(parent)
 
         self.setStyleSheet("background-color: rgba(128, 128, 128, 30);")
-        self.setFixedWidth(150)
+        self.setMinimumWidth(145)
+        self.setMaximumWidth(300)
 
         self.setLayout(QtWidgets.QVBoxLayout())
         self.layout().setAlignment(QtCore.Qt.AlignTop)
         self.layout().setContentsMargins(0, 0, 0, 0)
 
+        sidebar_button_height = 45
+
         self.general_button = SidebarButton("General")
+        self.general_button.setFixedHeight(sidebar_button_height)
         self.layout().addWidget(self.general_button)
         self.general_button.clicked.connect(
             lambda: parent.settings_pages.setCurrentIndex(0),
         )
 
         self.wallpaper_button = SidebarButton("Wallpaper")
+        self.wallpaper_button.setFixedHeight(sidebar_button_height)
         self.layout().addWidget(self.wallpaper_button)
         self.wallpaper_button.clicked.connect(
             lambda: parent.settings_pages.setCurrentIndex(1),
         )
 
         self.service_button = SidebarButton("Service")
+        self.service_button.setFixedHeight(sidebar_button_height)
         self.layout().addWidget(self.service_button)
         self.service_button.clicked.connect(
             lambda: parent.settings_pages.setCurrentIndex(2),
@@ -864,6 +956,8 @@ class SidebarButton(QtWidgets.QPushButton):
                 border: none;
                 padding: 8px;
                 text-align: left;
+                font-size: 12px;
+                font-weight: bold;
             }
             QPushButton:hover {
                 background-color: rgba(255, 255, 255, 30);
