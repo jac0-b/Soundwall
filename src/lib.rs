@@ -1,7 +1,7 @@
 use image::{
     DynamicImage, ImageReader, Rgba, RgbaImage, imageops,
 };
-use py_objects::{BackgroundConfig, ForegroundConfig, GenerationConfig, Panel};
+pub use py_objects::{BackgroundConfig, ForegroundConfig, GenerationConfig, Panel};
 use pyo3::prelude::*;
 use rand::{RngExt, rngs::SmallRng};
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ pub mod geometrize;
 pub mod gradient;
 pub mod misc;
 pub mod noise;
-mod py_objects;
+pub mod py_objects;
 pub mod track_details;
 
 type Color = [u8; 3];
