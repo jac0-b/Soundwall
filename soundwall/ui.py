@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
     from soundwall import PauseStateManager
 
+# VERSION = Version("5.0b2")
 VERSION = Version("5.0b2")
 
 
@@ -41,6 +42,26 @@ class LinkLabel(QtWidgets.QLabel):
 
 def link_opener(url: str) -> Callable:
     return lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+
+
+def suggest_update() -> Version | None:
+    if not ConfigManager.settings["updates"]["check_for_updates"]:
+        return None
+
+    try:
+        response = requests.get(GitHubLink.LATEST_RELEASE_API, timeout=1)
+        latest_version: Version = Version(response.json()["tag_name"])
+    except:  # noqa: E722
+        return None
+
+    # Only suggest updating to a pre-releases if the currently installed
+    # version is also a pre-release
+    if latest_version > VERSION and (
+        not latest_version.is_prerelease or VERSION.is_prerelease
+    ):
+        return latest_version
+
+    return None
 
 
 class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
@@ -91,7 +112,7 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
 
         self.messageClicked.connect(link_opener(GitHubLink.RELEASES))
 
-        suggested_update = self.suggest_update()
+        suggested_update = suggest_update()
         if suggested_update is not None:
             self.context_menu.addSeparator()
 
@@ -188,25 +209,6 @@ class SystemTrayIcon(QtWidgets.QSystemTrayIcon):
             )
 
         return exit_function
-
-    def suggest_update(self) -> Version | None:
-        if not ConfigManager.settings["updates"]["check_for_updates"]:
-            return None
-
-        try:
-            response = requests.get(GitHubLink.LATEST_RELEASE_API, timeout=1)
-            latest_version: Version = Version(response.json()["tag_name"])
-        except:  # noqa: E722
-            return None
-
-        # Only suggest updating to a pre-releases if the currently installed
-        # version is also a pre-release
-        if latest_version > VERSION and (
-            not latest_version.is_prerelease or VERSION.is_prerelease
-        ):
-            return latest_version
-
-        return None
 
 
 class SettingsWindow(QtWidgets.QWidget):
@@ -309,12 +311,17 @@ class GeneralSettings(QtWidgets.QWidget):
         ap_label = QtWidgets.QLabel("Soundwall")
         ap_label.setStyleSheet("font-size: 36px;")
 
-        links_label = QtWidgets.QLabel(
-            f"""<a href="{GitHubLink.BASE}">GitHub</a><br>
+        links: str = f"""<a href="{GitHubLink.BASE}">GitHub</a><br>
                 <a href="{GitHubLink.BASE}/releases">Releases</a><br>
                 <a href="{GitHubLink.BASE}/issues">Report a bug</a><br>
-                <a href="https://www.buymeacoffee.com/jac0b">Support Soundwall</a>""",
-        )
+                <a href="https://www.buymeacoffee.com/jac0b">Support Soundwall</a>"""
+
+        suggested_update = suggest_update()
+        if suggested_update is not None:
+            links += f"""<br><b><a href = "{GitHubLink.BASE}/releases">
+                            Update avaliable ({suggested_update})</a></b>"""
+
+        links_label = QtWidgets.QLabel(links)
         links_label.setOpenExternalLinks(True)
 
         self.info_panel.layout().addWidget(ap_label)
