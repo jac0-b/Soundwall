@@ -1,4 +1,5 @@
 import contextlib
+import pathlib
 import threading
 from collections.abc import Callable
 
@@ -23,7 +24,7 @@ class SpotifyAuth:
             (client_id + client_secret).encode("UTF-8"),
         ).hexdigest()
 
-        spotipy_cache_path = (
+        self.spotipy_cache_path = (
             AppPaths.PROJECT_ROOT / "cache" / f".spotipy-cache-{hashed_keys}"
         )
         self.sp_oauth = spotipy.SpotifyOAuth(
@@ -31,7 +32,7 @@ class SpotifyAuth:
             client_secret,
             redirect_uri=ConfigManager.settings["service"]["redirect_uri"],
             scope="user-read-currently-playing user-read-playback-state",
-            cache_path=spotipy_cache_path,
+            cache_path=self.spotipy_cache_path,
             show_dialog=True,
         )
 
@@ -59,5 +60,7 @@ class SpotifyAuth:
                 token = self.token_info["access_token"]
                 self.api = spotipy.Spotify(auth=token)
                 print("TOKEN REFRESHED")
-        except:  # noqa: E722
+        except Exception as e:  # noqa: E722
             print("FAILED TO REFRESH TOKEN")
+            print(e)
+            pathlib.Path.unlink(self.spotipy_cache_path)
