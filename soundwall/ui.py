@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from soundwall import PauseStateManager
 
-VERSION = Version("5.0b1")
+VERSION = Version("5.0b2")
 
 
 class GitHubLink:
@@ -771,6 +771,45 @@ class ForegroundTab(QtWidgets.QWidget):
         self.setLayout(layout)
 
 
+# class PanelsList(QtWidgets.QListWidget):
+#     def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
+#         super().__init__(*args, **kwargs)
+
+#         ConfigManager.register(
+#             ("settings", "foreground", "selected_panels"),
+#             self,
+#         )
+
+#         self.setDragDropMode(
+#             QtWidgets.QAbstractItemView.DragDropMode.DragDrop,
+#         )
+#         self.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
+#         self.setSizePolicy(
+#             QtWidgets.QSizePolicy.Policy.Preferred,
+#             QtWidgets.QSizePolicy.Policy.Fixed,
+#         )
+#         self.setFixedHeight(100)
+
+#     def set(self, selected: list[str]) -> None:
+#         panel_names = {"Album Art", "Track Details", "Spotify Code"}
+#         for item_name in selected:
+#             item = QtWidgets.QListWidgetItem(item_name)
+#             item.setCheckState(QtCore.Qt.CheckState.Checked)
+#             self.addItem(item)
+
+#         for item_name in panel_names - set(selected):
+#             item = QtWidgets.QListWidgetItem(item_name)
+#             item.setCheckState(QtCore.Qt.CheckState.Unchecked)
+#             self.addItem(item)
+
+#     def get(self) -> list[str]:
+#         return [
+#             item.text()
+#             for i in range(self.count())
+#             if (item := self.item(i)).checkState() == QtCore.Qt.CheckState.Checked
+#         ]
+
+
 class PanelsList(QtWidgets.QListWidget):
     def __init__(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
         super().__init__(*args, **kwargs)
@@ -781,7 +820,7 @@ class PanelsList(QtWidgets.QListWidget):
         )
 
         self.setDragDropMode(
-            QtWidgets.QAbstractItemView.DragDropMode.DragDrop,
+            QtWidgets.QAbstractItemView.DragDropMode.InternalMove,
         )
         self.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
         self.setSizePolicy(
@@ -790,23 +829,70 @@ class PanelsList(QtWidgets.QListWidget):
         )
         self.setFixedHeight(100)
 
+        self.itemChanged.connect(self._on_item_changed)
+        self.model().rowsMoved.connect(self._normalise)
+
+    # --- helpers -------------------------------------------------------
+
+    @staticmethod
+    def _is_checked(item: QtWidgets.QListWidgetItem) -> bool:
+        return item.checkState() == QtCore.Qt.CheckState.Checked
+
+    def _apply_flags(self, item: QtWidgets.QListWidgetItem) -> None:
+        flags = item.flags()
+        if self._is_checked(item):
+            flags |= QtCore.Qt.ItemFlag.ItemIsDragEnabled
+        else:
+            flags &= ~QtCore.Qt.ItemFlag.ItemIsDragEnabled
+        # Always allow dropping *onto* nothing special; InternalMove handles
+        # insertion between items. Items themselves shouldn't accept drops.
+        flags &= ~QtCore.Qt.ItemFlag.ItemIsDropEnabled
+        item.setFlags(flags)
+
+    def _normalise(self, *_args) -> None:
+        """Keep checked items first (preserving order), unchecked last."""
+        items = [self.item(i) for i in range(self.count())]
+        checked = [(i.text(), True) for i in items if self._is_checked(i)]
+        unchecked = [(i.text(), False) for i in items if not self._is_checked(i)]
+
+        self.blockSignals(True)
+        self.model().blockSignals(True)
+        self.clear()
+        for name, is_checked in checked + sorted(unchecked):
+            self._add(name, is_checked)
+        self.model().blockSignals(False)
+        self.blockSignals(False)
+
+    def _add(self, name: str, checked: bool) -> None:
+        item = QtWidgets.QListWidgetItem(name)
+        item.setCheckState(
+            QtCore.Qt.CheckState.Checked if checked else QtCore.Qt.CheckState.Unchecked,
+        )
+        self._apply_flags(item)
+        self.addItem(item)
+
+    def _on_item_changed(self, _item: QtWidgets.QListWidgetItem) -> None:
+        # Defer so we don't rebuild the list while Qt is mid-signal
+        QtCore.QTimer.singleShot(0, self._normalise)
+
+    # --- config interface ----------------------------------------------
+
     def set(self, selected: list[str]) -> None:
         panel_names = {"Album Art", "Track Details", "Spotify Code"}
-        for item_name in selected:
-            item = QtWidgets.QListWidgetItem(item_name)
-            item.setCheckState(QtCore.Qt.CheckState.Checked)
-            self.addItem(item)
 
-        for item_name in panel_names - set(selected):
-            item = QtWidgets.QListWidgetItem(item_name)
-            item.setCheckState(QtCore.Qt.CheckState.Unchecked)
-            self.addItem(item)
+        self.blockSignals(True)
+        self.clear()
+        for item_name in selected:
+            self._add(item_name, True)
+        for item_name in sorted(panel_names - set(selected)):
+            self._add(item_name, False)
+        self.blockSignals(False)
 
     def get(self) -> list[str]:
         return [
             item.text()
             for i in range(self.count())
-            if (item := self.item(i)).checkState() == QtCore.Qt.CheckState.Checked
+            if self._is_checked(item := self.item(i))
         ]
 
 
